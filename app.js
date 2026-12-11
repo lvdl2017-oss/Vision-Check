@@ -214,3 +214,49 @@ function showFullReport() {
 }
 
 home();
+
+
+// Vision Check - Instructional Video
+const previousHome = home;
+
+home = function () {
+  previousHome();
+
+  const section = app.querySelector('section');
+
+  section.insertBefore(
+    btn('▶ فيديو إرشادي', showGuide, 'secondary'),
+    section.querySelector('button')
+  );
+};
+
+function showGuide() {
+  const s = screen(
+    'فيديو إرشادي',
+    'شاهد طريقة الاستعداد الصحيحة قبل الفحص.'
+  );
+
+  const video = document.createElement('video');
+
+  video.src = './guide.mp4';
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = 'metadata';
+  video.style.cssText =
+    'width:100%;border-radius:15px;background:#10364D';
+
+  s.append(video);
+
+  s.append(btn('ابدأ الفحص الشامل', () => {
+    if (!valid()) {
+      calibrate();
+      return;
+    }
+    fullExam = [];
+    start('near');
+  }));
+
+  back(s);
+}
+
+home();
