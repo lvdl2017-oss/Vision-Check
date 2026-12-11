@@ -264,3 +264,110 @@ function showGuide() {
 }
 
 home();
+
+// Vision Check 1.2 - Snellen Equivalent
+
+const snellenLevels = [60,36,24,18,12,9,7.5,6];
+
+const snellenHeight = d =>
+  800 * Math.tan((5*d/6)*Math.PI/21600);
+
+function snellenResult(n, limited = false) {
+  return (
+    n === 0
+      ? 'لم يجتز مستوى 6/60'
+      : '6/' + snellenLevels[n-1]
+  ) +
+  ' — مكافئ سنيلين استرشادي للرؤية القريبة عند 40 cm' +
+  (limited
+    ? '؛ حد دقة الشاشة، لم تُختبر المستويات الأصغر'
+    : '');
+}
+
+near = function () {
+  if (!valid() ||
+      !Number.isFinite(data.cal.pxPerMm) ||
+      data.cal.pxPerMm <= 0) {
+    alert('أعد معايرة الشاشة أولًا.');
+    calibrate();
+    return;
+  }
+
+  const d = snellenLevels[session.level];
+  const px = snellenHeight(d)*data.cal.pxPerMm;
+
+  if (px * devicePixelRatio < 10) {
+    finishEye(snellenResult(session.level,true));
+    return;
+  }
+
+  const s = screen(
+    'العين ' + eyeName(),
+    'حافظ على مسافة 40 cm. حدد اتجاه فتحات الرمز E.'
+  );
+
+  const a =
+    crypto.getRandomValues(new Uint32Array(1))[0]%4;
+
+  const t = document.createElement('div');
+  t.className = 'target';
+
+  t.innerHTML = `
+    <svg aria-label="رمز الاختبار"
+      viewBox="0 0 5 5"
+      style="width:${px}px;height:${px}px;
+      transform:rotate(${[270,0,90,180][a]}deg)">
+      <path fill="black"
+      d="M0 0H5V1H1V2H5V3H1V4H5V5H0Z"/>
+    </svg>`;
+
+  s.append(t);
+
+  const c = document.createElement('div');
+  c.className = 'choices';
+
+  dirs.forEach((v,i) =>
+    c.append(btn(v,()=>answer(i===a)))
+  );
+
+  s.append(
+    c,
+    btn(
+      'لا أستطيع تمييز الرمز',
+      () => finishEye(
+        snellenResult(session.level)
+      ),
+      'secondary'
+    )
+  );
+
+  back(s);
+};
+
+answer = function(ok) {
+  if (ok) session.correct++;
+
+  session.attempt++;
+
+  if (session.attempt === 5) {
+    const passed = session.correct >= 4;
+
+    if (!passed ||
+        session.level === snellenLevels.length-1) {
+      finishEye(
+        snellenResult(
+          session.level + (passed ? 1 : 0)
+        )
+      );
+      return;
+    }
+
+    session.level++;
+    session.attempt = 0;
+    session.correct = 0;
+  }
+
+  near();
+};
+
+home();
