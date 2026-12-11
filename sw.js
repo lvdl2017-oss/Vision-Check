@@ -1,5 +1,8 @@
 
-const CACHE = 'vision-check-1.4-r3';
+
+'use strict';
+
+const CACHE = 'vision-check-1.4-r4';
 
 const ASSETS = [
     './',
@@ -16,9 +19,11 @@ self.addEventListener('install', e => {
     e.waitUntil(
         caches.open(CACHE)
             .then(c => c.addAll(
-                ASSETS.map(u => new Request(u, {
-                    cache: 'reload'
-                }))
+                ASSETS.map(u =>
+                    new Request(u, {
+                        cache: 'reload'
+                    })
+                )
             ))
             .then(() => self.skipWaiting())
     );
@@ -40,7 +45,6 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-
     const u = new URL(e.request.url);
 
     if (
@@ -50,7 +54,6 @@ self.addEventListener('fetch', e => {
     ) return;
 
     if (e.request.headers.has('range')) {
-
         e.respondWith(
             fetch(e.request).catch(async () => {
 
@@ -65,34 +68,34 @@ self.addEventListener('fetch', e => {
                 );
 
                 if (!m) {
-                    return new Response(null, {
-                        status: 416
+                    return new Response(null,{
+                        status:416
                     });
                 }
 
                 const start = Number(m[1]);
 
                 const end = m[2]
-                    ? Math.min(Number(m[2]), b.byteLength - 1)
-                    : b.byteLength - 1;
+                    ? Math.min(Number(m[2]),b.byteLength-1)
+                    : b.byteLength-1;
 
                 if (start > end) {
-                    return new Response(null, {
-                        status: 416
+                    return new Response(null,{
+                        status:416
                     });
                 }
 
                 return new Response(
-                    b.slice(start, end + 1),
+                    b.slice(start,end+1),
                     {
-                        status: 206,
-                        headers: {
-                            'Content-Type': 'video/mp4',
+                        status:206,
+                        headers:{
+                            'Content-Type':'video/mp4',
                             'Content-Range':
                                 `bytes ${start}-${end}/${b.byteLength}`,
-                            'Accept-Ranges': 'bytes',
+                            'Accept-Ranges':'bytes',
                             'Content-Length':
-                                String(end - start + 1)
+                                String(end-start+1)
                         }
                     }
                 );
@@ -103,14 +106,23 @@ self.addEventListener('fetch', e => {
     }
 
     e.respondWith(
-        fetch(e.request).catch(async () =>
-            await caches.match(e.request) ||
-            (
-                e.request.mode === 'navigate'
-                    ? await caches.match('./index.html')
-                    : null
-            ) ||
-            Response.error()
-        )
+        fetch(e.request).then(async response => {
+
+            if (response.ok) return response;
+
+            return await caches.match(e.request) || response;
+
+        }).catch(async () => {
+
+            return await caches.match(e.request) ||
+
+                (
+                    e.request.mode === 'navigate'
+                        ? await caches.match('./index.html')
+                        : null
+                ) ||
+
+                Response.error();
+        })
     );
 });
