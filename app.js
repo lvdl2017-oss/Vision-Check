@@ -371,3 +371,686 @@ answer = function(ok) {
 };
 
 home();
+
+/* Vision Check 1.3 - Unified Update */
+
+const VC_VERSION = '1.3';
+const VC_DISTANCE = 40;
+const VC_MIN = 38;
+const VC_MAX = 42;
+
+let vcStream = null;
+let vcTimer = null;
+let vcModel = null;
+let vcToken = 0;
+
+function vcStopCamera() {
+  vcToken++;
+
+  if (vcTimer !== null) {
+    clearInterval(vcTimer);
+    vcTimer = null;
+  }
+
+  if (vcStream) {
+    vcStream.getTracks().forEach(t => t.stop());
+    vcStream = null;
+  }
+}
+
+const vcOriginalScreen = screen;
+
+screen = function(title, body = '') {
+  vcStopCamera();
+  return vcOriginalScreen(title, body);
+};
+
+document.addEventListener(
+  'visibilitychange',
+  () => {
+    if (document.hidden) vcStopCamera();
+  }
+);
+
+window.addEventListener(
+  'pagehide',
+  vcStopCamera
+);
+
+function vcNumber(value) {
+  const b = document.createElement('bdi');
+  b.dir = 'ltr';
+  b.textContent = value;
+  return b;
+}
+
+function vcRow(s, name, value, ltr = false) {
+  const row = document.createElement('div');
+
+  row.style.cssText =
+    'display:grid;' +
+    'grid-template-columns:1fr 1fr;' +
+    'gap:12px;padding:10px 0;' +
+    'border-bottom:1px solid #d9e4e5;' +
+    'overflow-wrap:anywhere';
+
+  const k = document.createElement('strong');
+  k.textContent = name;
+
+  const v = document.createElement('span');
+
+  if (ltr) {
+    v.append(vcNumber(value));
+  } else {
+    v.textContent = value;
+  }
+
+  row.append(k,v);
+  s.append(row);
+}
+
+/* Distance verification */
+
+async function vcDistanceCheck(onReady) {
+  const s = screen(
+    'ضبط مسافة الفحص',
+    'استخدم مسطرة لضبط المسافة على 40 سم، ثم تحقق بالكاميرا أو تابع بالقياس اليدوي.'
+  );
+
+  const token = vcToken;
+
+  const preview = document.createElement('video');
+  preview.autoplay = true;
+  preview.muted = true;
+  preview.playsInline = true;
+
+  preview.style.cssText =
+    'width:100%;border-radius:15px;' +
+    'border:3px solid #94a3b8;' +
+    'transform:scaleX(-1);' +
+    'background:#edf4f5';
+
+  const status = document.createElement('p');
+
+  status.style.cssText =
+    'text-align:center;font-weight:bold;' +
+    'font-size:18px';
+
+  status.textContent = 'الكاميرا غير مفعلة';
+
+  const distanceLabel =
+    document.createElement('div');
+
+  distanceLabel.style.cssText =
+    'font-size:28px;font-weight:bold;' +
+    'text-align:center;direction:ltr';
+
+  distanceLabel.textContent = '— cm';
+
+  let reference = null;
+  let currentWidth = null;
+  let currentDistance = null;
+  let lastSeen = 0;
+  let stable = 0;
+  let busy = false;
+
+  const begin = btn(
+    'متابعة الفحص',
+    () => {
+      if (
+        currentDistance !== null &&
+        currentDistance >= VC_MIN &&
+        currentDistance <= VC_MAX &&
+        Date.now() - lastSeen < 1000 &&
+        stable >= 3
+      ) {
+        vcStopCamera();
+        onReady();
+      }
+    }
+  );
+
+  begin.disabled = true;
+
+  const calibration = btn(
+    'تأكيد المعايرة عند 40 cm',
+    () => {
+      if (
+        currentWidth &&
+        Date.now() - lastSeen < 1000
+      ) {
+        reference = currentWidth;
+        stable = 0;
+        begin.disabled = true;
+      } else {
+        alert('ضع وجهك أمام الكاميرا أولًا.');
+      }
+    },
+    'secondary'
+  );
+
+  calibration.disabled = true;
+
+  function resetIndicator(message) {
+    stable = 0;
+    currentWidth = null;
+    currentDistance = null;
+    begin.disabled = true;
+    calibration.disabled = true;
+    status.textContent = message;
+    status.style.color = '#64748b';
+    preview.style.borderColor = '#94a3b8';
+    distanceLabel.textContent = '— cm';
+  }
+
+  const activate = btn(
+    'تشغيل الكاميرا الأمامية',
+    async () => {
+      activate.disabled = true;
+
+      if (
+        !navigator.mediaDevices?.getUserMedia
+      ) {
+        resetIndicator('الكاميرا غير مدعومة');
+        return;
+      }
+
+      try {
+        status.textContent =
+          'جارٍ تجهيز الكاميرا...';
+
+        const stream =
+          await navigator.mediaDevices
+          .getUserMedia({
+            video: {
+              facingMode: 'user',
+              width: {ideal:640},
+              height: {ideal:480}
+            },
+            audio:false
+          });
+
+        if (token !== vcToken) {
+          stream.getTracks().forEach(
+            t => t.stop()
+          );
+          return;
+        }
+
+        vcStream = stream;
+        preview.srcObject = stream;
+
+        await preview.play();
+
+        if (token !== vcToken) return;
+
+        if (!vcModel) {
+          const vision = await import(
+            'https://cdn.jsdelivr.net/npm/' +
+            '@mediapipe/tasks-vision@0.10.22/' +
+            'vision_bundle.mjs'
+          );
+
+          const files =
+            await vision.FilesetResolver
+            .forVisionTasks(
+              'https://cdn.jsdelivr.net/npm/' +
+              '@mediapipe/tasks-vision@0.10.22/wasm'
+            );
+
+          vcModel =
+            await vision.FaceLandmarker
+            .createFromOptions(files,{
+              baseOptions:{
+                modelAssetPath:
+                  'https://storage.googleapis.com/' +
+                  'mediapipe-models/face_landmarker/' +
+                  'face_landmarker/float16/1/' +
+                  'face_landmarker.task',
+                delegate:'CPU'
+              },
+              runningMode:'VIDEO',
+              numFaces:2
+            });
+        }
+
+        if (token !== vcToken) return;
+
+        status.textContent =
+          'واجه الكاميرا وأكّد المعايرة بالمسطرة';
+
+        vcTimer = setInterval(() => {
+          if (token !== vcToken || busy) return;
+          if (preview.readyState < 2) return;
+
+          busy = true;
+
+          try {
+            const result =
+              vcModel.detectForVideo(
+                preview,
+                performance.now()
+              );
+
+            const faces = result.faceLandmarks;
+
+            if (!faces || faces.length !== 1) {
+              resetIndicator(
+                'يجب ظهور وجه واحد بوضوح'
+              );
+              return;
+            }
+
+            const face = faces[0];
+
+            const a = face[234];
+            const b = face[454];
+
+            const width = Math.hypot(
+              (a.x-b.x)*preview.videoWidth,
+              (a.y-b.y)*preview.videoHeight
+            );
+
+            const nose = face[1];
+
+            const ratio =
+              Math.hypot(
+                (nose.x-a.x)*preview.videoWidth,
+                (nose.y-a.y)*preview.videoHeight
+              ) / width;
+
+            if (
+              !Number.isFinite(width) ||
+              width < 30 ||
+              ratio < 0.30 ||
+              ratio > 0.70
+            ) {
+              resetIndicator(
+                'اجعل وجهك مواجهًا للهاتف'
+              );
+              return;
+            }
+
+            currentWidth = width;
+            lastSeen = Date.now();
+            calibration.disabled = false;
+
+            if (!reference) {
+              status.textContent =
+                'أكّد المعايرة باستخدام مسطرة';
+              return;
+            }
+
+            currentDistance =
+              VC_DISTANCE * reference / width;
+
+            distanceLabel.textContent =
+              currentDistance.toFixed(1) + ' cm';
+
+            const good =
+              currentDistance >= VC_MIN &&
+              currentDistance <= VC_MAX;
+
+            stable = good ? stable + 1 : 0;
+
+            const color =
+              good ? '#16834c' : '#c73535';
+
+            status.style.color = color;
+            preview.style.borderColor = color;
+            distanceLabel.style.color = color;
+
+            status.textContent = good
+              ? 'المسافة المقدرة مناسبة'
+              : currentDistance < VC_MIN
+                ? 'أبعد الهاتف قليلًا'
+                : 'قرّب الهاتف قليلًا';
+
+            begin.disabled = stable < 3;
+
+          } catch(e) {
+            resetIndicator(
+              'تعذر تقدير المسافة'
+            );
+          } finally {
+            busy = false;
+          }
+        },350);
+
+      } catch(e) {
+        vcStopCamera();
+
+        resetIndicator(
+          'تعذر تشغيل الكاميرا أو تحميل النموذج. استخدم القياس اليدوي.'
+        );
+      }
+    }
+  );
+
+  const manual = btn(
+    'المتابعة بالقياس اليدوي',
+    () => {
+      if (confirm(
+        'هل تحققت باستخدام مسطرة من أن المسافة بين العين والشاشة 40 cm تقريبًا؟'
+      )) {
+        vcStopCamera();
+        onReady();
+      }
+    },
+    'secondary'
+  );
+
+  const privacy = document.createElement('p');
+
+  privacy.style.fontSize = '12px';
+  privacy.textContent =
+    'تقدير المسافة تجريبي وغير معتمد طبيًا. ' +
+    'تتم معالجة الصور محليًا ولا يحفظ التطبيق صور الوجه. ' +
+    'يتطلب تحميل نموذج الكاميرا اتصالًا بالإنترنت.';
+
+  s.append(
+    preview,
+    distanceLabel,
+    status,
+    activate,
+    calibration,
+    begin,
+    manual,
+    privacy
+  );
+
+  back(s);
+}
+
+/* Verify distance before each eye */
+
+eyeIntro = function() {
+  const currentEye = session.eye;
+
+  vcDistanceCheck(() => {
+    const s = screen(
+      'العين ' + eyeName(),
+      'غطِّ العين ' +
+      (currentEye === 0 ? 'اليسرى' : 'اليمنى') +
+      ' دون الضغط عليها، وحافظ على المسافة نفسها.'
+    );
+
+    s.append(btn('ابدأ الفحص', () => {
+      if (session.kind === 'near') {
+        near();
+      } else {
+        pattern();
+      }
+    }));
+
+    back(s);
+  });
+};
+
+/* Improved eye result cards */
+
+function vcEye(name,value) {
+  const card = document.createElement('div');
+
+  card.style.cssText =
+    'background:#edf4f5;' +
+    'padding:15px 8px;' +
+    'border-radius:14px;' +
+    'text-align:center;' +
+    'min-width:0;break-inside:avoid';
+
+  const h = document.createElement('h3');
+  h.textContent = name;
+  card.append(h);
+
+  const raw = String(value ?? 'لم يُفحص');
+
+  const match = raw.match(
+    /^6\/(\d+(?:\.\d+)?)(?:\s|$)/
+  );
+
+  const d = match ? Number(match[1]) : 0;
+
+  const score = document.createElement('div');
+
+  score.style.cssText =
+    'font-size:clamp(22px,6vw,34px);' +
+    'font-weight:750;color:#166b68';
+
+  score.append(vcNumber(
+    d > 0
+      ? String(Math.round(36/d*100)/100)+' / 6'
+      : '—'
+  ));
+
+  card.append(score);
+
+  const p = document.createElement('p');
+
+  p.style.cssText =
+    'font-size:13px;overflow-wrap:anywhere';
+
+  if (d > 0) {
+    p.append(
+      'المكافئ الاسترشادي: ',
+      vcNumber('6/'+d)
+    );
+  } else {
+    p.textContent = raw;
+  }
+
+  card.append(p);
+
+  if (d > 0) {
+    const note = document.createElement('small');
+
+    note.textContent =
+      d === 6
+        ? 'اجتاز المستوى المرجعي'
+        : 'لم يثبت اجتياز المستوى المرجعي';
+
+    card.append(note);
+  }
+
+  if (raw.includes('حد دقة الشاشة')) {
+    const limit = document.createElement('p');
+
+    limit.style.fontSize = '12px';
+    limit.textContent =
+      'حد دقة الشاشة؛ لم تُختبر المستويات الأصغر.';
+
+    card.append(limit);
+  }
+
+  return card;
+}
+
+showRecord = function(s,r) {
+  if (r.kind === 'near') {
+    const grid = document.createElement('div');
+
+    grid.style.cssText =
+      'display:grid;' +
+      'grid-template-columns:repeat(2,minmax(0,1fr));' +
+      'gap:10px;margin:15px 0';
+
+    grid.append(
+      vcEye('العين اليمنى',r.right),
+      vcEye('العين اليسرى',r.left)
+    );
+
+    s.append(grid);
+
+    vcRow(s,'الحدة المرجعية','6/6',true);
+    vcRow(s,'مسافة الفحص المطلوبة','40 cm',true);
+    vcRow(s,'نوع الفحص','النظر القريب');
+    vcRow(s,'حالة النظارة',r.wear||'غير محدد');
+
+    const p = document.createElement('p');
+
+    p.style.fontSize = '12px';
+    p.textContent =
+      'العرض من 6 تحويل حسابي غير معياري. ' +
+      'ولا يمثل درجة طبية مستقلة.';
+
+    s.append(p);
+
+  } else {
+    vcRow(s,'العين اليمنى',r.right||'لم يُفحص');
+    vcRow(s,'العين اليسرى',r.left||'لم يُفحص');
+  }
+
+  vcRow(
+    s,'تاريخ الفحص',
+    new Date(r.date).toLocaleString(
+      'en-GB',{hour12:false}
+    ),true
+  );
+};
+
+/* Complete report */
+
+showFullReport = function() {
+  const results = fullExam || [];
+
+  const kinds = [
+    'near','astig','amsler','color'
+  ];
+
+  const complete = kinds.every(
+    k => results.some(r => r.kind === k)
+  );
+
+  const s = screen(
+    complete
+      ? 'التقرير الشامل لفحص النظر'
+      : 'تقرير الفحوصات المنجزة'
+  );
+
+  vcRow(s,'الإصدار','VISION CHECK 1.3',true);
+
+  const lines = [
+    'VISION CHECK 1.3',
+    complete ? 'تقرير شامل' : 'تقرير جزئي'
+  ];
+
+  for (const kind of kinds) {
+    const r = results.find(
+      x => x.kind === kind
+    );
+
+    const h = document.createElement('h3');
+
+    h.textContent =
+      kind === 'color'
+        ? 'تمييز الألوان - نشاط تعليمي'
+        : label(kind);
+
+    s.append(h);
+    lines.push(h.textContent);
+
+    if (!r) {
+      vcRow(s,'الحالة','لم يُستكمل');
+      lines.push('لم يُستكمل');
+      continue;
+    }
+
+    if (kind === 'color') {
+      vcRow(
+        s,'نتيجة النشاط',
+        r.result+' — غير تشخيصي'
+      );
+
+      lines.push(r.result);
+
+    } else {
+      showRecord(s,r);
+
+      lines.push(
+        'اليمنى: '+r.right,
+        'اليسرى: '+r.left,
+        'حالة النظارة: '+r.wear
+      );
+    }
+  }
+
+  const note =
+    'النتائج استرشادية وغير معتمدة طبيًا. ' +
+    'تقدير المسافة بالكاميرا تجريبي. ' +
+    'راجع اختصاصي البصريات لتحديد حدة النظر. ' +
+    'عند فقدان مفاجئ للرؤية أو تشوه جديد اطلب رعاية عاجلة.';
+
+  const p = document.createElement('p');
+  p.textContent = note;
+  s.append(p);
+
+  const credit = document.createElement('p');
+
+  credit.style.cssText =
+    'font-size:11px;color:#64748b;' +
+    'text-align:center';
+
+  credit.append(
+    'منشئ ومبرمج لهذا التطبيق/ ',
+    vcNumber('Ibrahim hasan Soriy')
+  );
+
+  s.append(credit);
+
+  s.append(btn(
+    'حفظ التقرير PDF / طباعة',
+    () => window.print()
+  ));
+
+  s.append(btn(
+    'مشاركة التقرير',
+    async () => {
+      const text = lines.join('\n')+'\n'+note;
+
+      try {
+        if (navigator.share) {
+          await navigator.share({
+            title:'Vision Check',
+            text
+          });
+
+        } else if (navigator.clipboard) {
+          await navigator.clipboard.writeText(text);
+          alert('تم نسخ التقرير');
+
+        } else {
+          alert('المشاركة غير متاحة');
+        }
+      } catch(e) {
+        if (e.name !== 'AbortError') {
+          alert('تعذرت المشاركة');
+        }
+      }
+    },
+    'secondary'
+  ));
+
+  if (!complete) {
+    const next = kinds.find(
+      k => !results.some(r => r.kind === k)
+    );
+
+    s.append(btn(
+      'استكمال الفحوصات',
+      () => {
+        if (next === 'color') {
+          colorStage();
+        } else {
+          start(next);
+        }
+      }
+    ));
+  }
+
+  back(s);
+};
+
+document.querySelector('header small')
+  .textContent = 'VISION CHECK · 1.3';
+
+home();
