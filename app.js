@@ -1054,3 +1054,180 @@ document.querySelector('header small')
   .textContent = 'VISION CHECK · 1.3';
 
 home();
+
+/* Vision Check 1.4 - Camera Access */
+
+function vc14CameraError(error) {
+  const errors = {
+    NotAllowedError:
+      'لم يتم السماح بالوصول إلى الكاميرا.',
+    NotFoundError:
+      'لم يتم العثور على كاميرا متاحة.',
+    NotReadableError:
+      'الكاميرا مشغولة أو يتعذر تشغيلها.',
+    OverconstrainedError:
+      'إعدادات الكاميرا غير متوافقة.',
+    SecurityError:
+      'إعدادات الحماية تمنع تشغيل الكاميرا.',
+    AbortError:
+      'توقف تشغيل الكاميرا.'
+  };
+
+  return errors[error.name] ||
+    'تعذر تشغيل الكاميرا: ' + error.name;
+}
+
+vcDistanceCheck = function(onReady) {
+  const s = screen(
+    'ضبط مسافة الفحص',
+    'المسافة المطلوبة بين العين والشاشة 40 سم.'
+  );
+
+  const preview = document.createElement('video');
+
+  preview.autoplay = true;
+  preview.muted = true;
+  preview.playsInline = true;
+
+  preview.setAttribute('playsinline','');
+  preview.setAttribute('muted','');
+
+  preview.style.cssText =
+    'width:100%;min-height:180px;' +
+    'border-radius:15px;' +
+    'border:3px solid #94a3b8;' +
+    'background:#edf4f5;' +
+    'transform:scaleX(-1)';
+
+  const status = document.createElement('p');
+
+  status.style.cssText =
+    'text-align:center;font-weight:bold';
+
+  status.textContent = 'الكاميرا غير مفعلة';
+
+  const activate = btn(
+    'تشغيل الكاميرا الأمامية',
+    async () => {
+      vcStopCamera();
+
+      const token = vcToken;
+
+      activate.disabled = true;
+
+      status.textContent = 'جارٍ تشغيل الكاميرا...';
+
+      try {
+        if (!window.isSecureContext) {
+          throw new Error(
+            'يتطلب تشغيل الكاميرا اتصال HTTPS آمنًا.'
+          );
+        }
+
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error(
+            'بيئة التشغيل الحالية لا تتيح الوصول إلى الكاميرا.'
+          );
+        }
+
+        const stream =
+          await navigator.mediaDevices.getUserMedia({
+            video:{
+              facingMode:{ideal:'user'}
+            },
+            audio:false
+          });
+
+        if (token !== vcToken) {
+          stream.getTracks().forEach(t=>t.stop());
+          return;
+        }
+
+        vcStream = stream;
+        preview.srcObject = stream;
+
+        await preview.play();
+
+        if (token !== vcToken) return;
+
+        preview.style.borderColor = '#94a3b8';
+
+        status.style.color = '#64748b';
+
+        status.textContent =
+          'الكاميرا تعمل، لكن قياس المسافة التلقائي غير متاح.';
+
+        activate.textContent =
+          'إعادة تشغيل الكاميرا';
+
+      } catch(error) {
+        vcStopCamera();
+
+        preview.style.borderColor = '#c73535';
+
+        status.style.color = '#c73535';
+
+        status.textContent =
+          error.name === 'Error'
+            ? error.message
+            : vc14CameraError(error);
+
+        activate.textContent = 'إعادة المحاولة';
+
+      } finally {
+        activate.disabled = false;
+      }
+    }
+  );
+
+  const manual = btn(
+    'المتابعة بالقياس اليدوي',
+    () => {
+      if (confirm(
+        'هل تحققت من أن المسافة بين العين والشاشة 40 سم تقريبًا؟'
+      )) {
+        vcStopCamera();
+        onReady();
+      }
+    },
+    'secondary'
+  );
+
+  const note = document.createElement('p');
+
+  note.style.cssText =
+    'font-size:12px;color:#64748b';
+
+  note.textContent =
+    'لا يحفظ التطبيق صور الكاميرا. ' +
+    'لا يمكن اعتماد المسافة دون وسيلة قياس موثوقة.';
+
+  s.append(
+    preview,
+    status,
+    activate,
+    manual,
+    note
+  );
+
+  back(s);
+};
+
+const vc14Style = document.createElement('style');
+
+vc14Style.textContent = `
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+bdi {
+  unicode-bidi: isolate;
+}
+`;
+
+document.head.append(vc14Style);
+
+document.querySelector('header small')
+  .textContent = 'VISION CHECK · 1.4';
+
+home();
