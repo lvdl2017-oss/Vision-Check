@@ -1231,3 +1231,36 @@ document.querySelector('header small')
   .textContent = 'VISION CHECK · 1.4';
 
 home();
+
+
+/* Vision Check 1.4 - Disable Camera */
+
+vcStopCamera();
+
+eyeIntro = function() {
+  const s = screen(
+    'العين ' + eyeName(),
+    'حافظ على مسافة 40 سم بين العين والشاشة، ' +
+    'وغطِّ العين الأخرى دون الضغط عليها.'
+  );
+
+  s.append(btn('ابدأ الفحص', () => {
+    if (session.kind === 'near') {
+      near();
+    } else {
+      pattern();
+    }
+  }));
+
+  back(s);
+};
+
+vcDistanceCheck = function(onReady) {
+  onReady();
+};
+
+document.querySelector('header small')
+  .textContent = 'VISION CHECK · 1.4';
+
+home();
+
