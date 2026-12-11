@@ -216,7 +216,9 @@ function showFullReport() {
 home();
 
 
-// Vision Check - Instructional Video
+
+// Vision Check - Video Guide
+
 const previousHome = home;
 
 home = function () {
@@ -242,6 +244,7 @@ function showGuide() {
   video.controls = true;
   video.playsInline = true;
   video.preload = 'metadata';
+
   video.style.cssText =
     'width:100%;border-radius:15px;background:#10364D';
 
@@ -252,6 +255,7 @@ function showGuide() {
       calibrate();
       return;
     }
+
     fullExam = [];
     start('near');
   }));
