@@ -54,3 +54,201 @@ page();line({text:all?'تقرير الفحوصات':'نتيجة الفحص',head
 function exportPDF(records,all){try{const blob=makePDF(pdfImages(records,all));const file=new File([blob],'Vision-Check-Report.pdf',{type:'application/pdf'});if(navigator.canShare?.({files:[file]})){navigator.share({files:[file],title:'Vision Check'}).catch(e=>{if(e.name!=='AbortError')download(blob);});}else download(blob);}catch(e){alert('تعذر إنشاء PDF. جرّب من Safari.');}}
 function download(blob){const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='Vision-Check-Report.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 document.querySelector('header small').textContent='VISION CHECK · 1.4';home();if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
+/* VISION CHECK 1.4 — Simplified Scale Update */
+
+systems.simple = 'المبسّط من 6';
+
+// اعتماد النظام المبسط عند التحديث لأول مرة
+if (!data.displayPreferenceV2) {
+    data.system = 'simple';
+    data.displayPreferenceV2 = true;
+}
+
+// التحقق من نظام العرض
+if (!Object.hasOwn(systems, data.system)) {
+    data.system = 'simple';
+}
+
+// تحويل نتائج الفحص
+format = function(d, system = data.system) {
+
+    if (!Number.isFinite(d) || d <= 0) {
+        return '—';
+    }
+
+    const round = (v, n = 2) =>
+        String(Number(v.toFixed(n)));
+
+    switch (system) {
+
+        case 'simple':
+            return round(36 / d, 1) + '/6';
+
+        case 'feet':
+            return '20/' + round(20 * d / 6, 1);
+
+        case 'decimal':
+            return (6 / d).toFixed(2);
+
+        case 'logmar':
+            return Math.log10(d / 6).toFixed(2);
+
+        default:
+            return '6/' + round(d);
+    }
+};
+
+// إعدادات نظام القياس
+settings = function(returnTo = home) {
+
+    const s = screen(
+        'نظام قياس حدة النظر',
+        'اختر طريقة عرض النتائج. النظام المبسط عرض تقريبي غير قياسي طبيًا، ولا يغير دقة الفحص.'
+    );
+
+    const order = [
+        'simple',
+        'metric',
+        'feet',
+        'decimal',
+        'logmar'
+    ];
+
+    const sample = num(format(9));
+
+    for (const key of order) {
+
+        const label = el('label', null, 'option');
+        const radio = el('input');
+
+        radio.type = 'radio';
+        radio.name = 'system';
+        radio.value = key;
+        radio.checked = data.system === key;
+
+        radio.onchange = () => {
+
+            data.system = key;
+            persist();
+
+            sample.textContent = format(9);
+        };
+
+        label.append(
+            radio,
+            key === 'simple'
+                ? el('span', systems[key])
+                : num(systems[key])
+        );
+
+        s.append(label);
+    }
+
+    const p = el('p', 'مثال توضيحي: ');
+
+    p.append(sample);
+
+    s.append(
+        p,
+        btn('حفظ والعودة', returnTo)
+    );
+};
+
+// تحديث عرض النتائج والتقارير
+const originalEyeInfo = eyeInfo;
+
+eyeInfo = function(v) {
+
+    const info = originalEyeInfo(v);
+    const a = normalize(v);
+
+    info.score = format(a.den);
+
+    info.detail = a.den
+        ? ['metric', 'feet', 'decimal', 'logmar']
+            .map(key =>
+                systems[key] + ': ' +
+                format(a.den, key)
+            )
+        : [];
+
+    if (a.den && data.system === 'simple') {
+        info.note +=
+            ' — عرض مبسط تقريبي غير قياسي طبيًا';
+    }
+
+    return info;
+};
+
+// تحديث نظام العرض في التقرير والمشاركة
+const originalTextLines = textLines;
+
+textLines = function(records) {
+
+    const lines = originalTextLines(records);
+
+    return [
+        {
+            text: 'نظام عرض حدة النظر: ' +
+                systems[data.system]
+        },
+        ...lines
+    ];
+};
+
+// تحديث الصفحة الرئيسية
+home = function() {
+
+    session = null;
+    full = null;
+
+    const s = screen(
+        'ابدأ فحصك',
+        'اختبارات استرشادية للرؤية القريبة. لا تستخدم النتائج لتحديد قوة عدسات النظارة.'
+    );
+
+    const scale = el('div', null, 'eye-card');
+
+    scale.append(
+        el('h3', 'نظام القياس الحالي'),
+        num(format(6)),
+        el('p', systems[data.system]),
+        btn(
+            'تغيير نظام القياس',
+            () => settings(home),
+            'secondary'
+        )
+    );
+
+    s.append(
+        scale,
+
+        btn('فيديو إرشادي', guide, 'secondary'),
+
+        btn('ابدأ الفحص الشامل', beginFull),
+
+        btn('معايرة الشاشة', () => calibrate()),
+
+        ...kinds.map(k =>
+            btn(labels[k], () => {
+                full = null;
+                start(k);
+            })
+        ),
+
+        btn('سجل الفحوصات', history),
+
+        btn('طريقة التثبيت', install, 'secondary')
+    );
+
+    app.append(
+        el('section', warning, 'notice')
+    );
+};
+
+// حفظ الإعدادات دون حذف النتائج السابقة
+save();
+
+// تشغيل الواجهة المحدثة
+home();
